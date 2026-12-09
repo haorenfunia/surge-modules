@@ -1,0 +1,34 @@
+name: Sync MT module
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Fetch upstream and apply conversion fix
+        run: python3 tools/sync_mt.py
+
+      - name: Commit if changed
+        run: |
+          if [ -n "$(git status --porcelain modules/MT.sgmodule)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add modules/MT.sgmodule
+            git commit -m "chore: sync MT module from upstream"
+            git push
+          else
+            echo "No changes"
+          fi

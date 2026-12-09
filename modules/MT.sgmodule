@@ -70,4 +70,5 @@ MT-8 = type=http-response,pattern=^https?://mop\.meituan\.com/api/entryModule/st
 [MITM]
 hostname = %APPEND% apimobile.meituan.com, feedguess.meituan.com, mop.meituan.com, mt-personalcenter.meituan.com, assistify.meituan.com, httpdns.meituan.com, httpdnsmultiapi.meituan.com
 
-# 修复说明（2026-12-10）：原自动转换未处理的两条 Qx url reject 已手动转换为 Surge [URL Rewrite] 规则（见上方 [URL Rewrite] 段），功能与 Qx 版一致
+
+# 修复说明（自动同步）：原自动转换未处理的 Qx url reject 已由 tools/sync_mt.py 转换为 Surge [URL Rewrite] 规则，功能与 Qx 版一致

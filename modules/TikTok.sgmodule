@@ -1,0 +1,15 @@
+#!name=抖音（修复版）
+#!desc=奶思的抖音去广告模块修复版：删掉误伤图片 CDN 的规则，保留广告域名拦截
+#!author=奶思
+#!category=奶思的模块
+#!homepage=https://github.com/fmz200/wool_scripts
+#!raw-url=https://github.com/fmz200/wool_scripts/raw/main/Loon/plugin/split/partD/TikTok.lpx
+#!tg-channel=https://t.me/inaisi
+#!date=2026-11-11 21:17:23
+#!icon=https://raw.githubusercontent.com/fmz200/wool_scripts/main/icons/apps/TikTok.png
+#############################################
+
+[Rule]
+DOMAIN-KEYWORD,bds.snssdk.com, REJECT
+
+# 本地修订（2026-12-10）：删掉原版 DOMAIN-KEYWORD,p3.pstatp.com,REJECT —— p3.pstatp.com 是字节系核心图片 CDN（抖音头像/图文/封面），整域拦截会导致图片加载不出来而视频正常；保留 bds.snssdk.com（字节广告投放域名）拦截。其余内容与上游 fmz200/wool_scripts 原版一致

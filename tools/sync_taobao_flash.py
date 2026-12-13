@@ -34,6 +34,7 @@ def patch_xj(text):
     text = "".join(lines)
     # MITM hostname: drop the waimai-guide entry
     text = text.replace("waimai-guide.ele.me, ", "").replace(", waimai-guide.ele.me", "")
+    text = wire_arguments(text)
     assert "ele.me" not in text, "xj still mentions ele.me after patch"
     assert "Taobao.js" in text, "xj core script missing - upstream restructured?"
     assert "hostname = %APPEND% acs.m.taobao.com" in text, "xj MITM hosts missing - upstream restructured?"
@@ -43,6 +44,35 @@ def patch_xj(text):
         "#!desc=【兼容版】已移除闪购/饿了么相关规则（交给淘宝闪购模块处理），可与淘宝闪购去广告模块同时开启。",
         1,
     )
+    return text
+
+
+def wire_arguments(text):
+    """Upstream declares #!arguments but hardcodes =true in script argument
+    strings, so editing parameters in Surge has no effect. Replace each
+    name=true inside argument="..." with name={{{name}}} and declare any
+    argument keys missing from #!arguments."""
+    m = re.search(r"(?m)^#!arguments=(.*)$", text)
+    if not m:
+        return text
+    declared = [p.split(":")[0].strip() for p in m.group(1).split(",") if p.strip()]
+    keys = []
+    for arg in re.findall(r'argument="([^"]*)"', text):
+        for kv in arg.split("&"):
+            if "=" in kv:
+                k = kv.split("=", 1)[0].strip()
+                if k and k not in keys:
+                    keys.append(k)
+    missing = [k for k in keys if k not in declared]
+    if missing:
+        new_line = "#!arguments=" + m.group(1).rstrip() + "," + ",".join(
+            f"{k}:true" for k in missing
+        )
+        text = text[: m.start()] + new_line + text[m.end():]
+        declared += missing
+    for k in declared:
+        text = text.replace(f"{k}=true", k + "={{{" + k + "}}}")
+    assert "{{{" in text, "argument placeholders not wired"
     return text
 
 
@@ -58,11 +88,12 @@ def patch_flash(text):
         )
         assert f"DOMAIN,{domain}," not in text, f"flash still rejects {domain}"
     assert "TaobaoFlashPure-Core" in text, "flash core script missing - upstream restructured?"
-    text = text.replace(
-        "#!name=淘宝闪购去广告与界面精简",
-        "#!name=淘宝闪购去广告与界面精简（兼容版）",
-        1,
-    )
+    for old_name in ("#!name=淘宝闪购去广告与界面精简", "#!name=Hey淘宝闪购！"):
+        if old_name in text:
+            text = text.replace(
+                old_name, "#!name=淘宝闪购去广告与界面精简（兼容版）", 1
+            )
+            break
     text = text.replace(
         "#!desc=",
         "#!desc=【兼容版】已移除与淘宝去广告（杏九）冲突的规则（amdc/httpdns/ossgw/hudong 的拦截），可与淘宝去广告模块同时开启。",

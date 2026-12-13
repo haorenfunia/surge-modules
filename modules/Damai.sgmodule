@@ -1,0 +1,25 @@
+#!name=大麦去广告
+#!desc=移除开屏广告、弹窗广告、更新提示、精简首页、精简影院·场馆页、精简我的页、精简搜索页（由杏九 Loon 插件转换，首页三个隐藏开关默认全开；如需关闭某项，把脚本 argument 里对应位置的 true 改成 false，顺序为必看演出/热映电影/待映电影）
+#!author=杏九
+#!icon=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/e8/1e/f7/e81ef7e2-43ad-7771-933d-46b6c4e50d32/AppIcon-0-0-1x_U007ephone-0-1-0-85-220.png/512x512bb.jpg
+
+[Rule]
+AND,((DOMAIN,acs.m.taobao.com),(DEST-PORT,443),(NOT,((PROTOCOL,HTTPS)))),REJECT
+AND,((DOMAIN,acs.m.taobao.com),(PROTOCOL,QUIC)),REJECT
+AND,((DOMAIN,guide-acs.m.taobao.com),(DEST-PORT,443),(NOT,((PROTOCOL,HTTPS)))),REJECT
+AND,((DOMAIN,guide-acs.m.taobao.com),(PROTOCOL,QUIC)),REJECT
+
+[Header Rewrite]
+^https?:\/\/(?:acs|guide-acs)\.m\.taobao\.com\/gw\/ header-replace Accept-Encoding gzip
+^https?:\/\/(?:acs|guide-acs)\.m\.taobao\.com\/gw\/ header-del available-dictionary
+^https?:\/\/(?:acs|guide-acs)\.m\.taobao\.com\/gw\/ header-del Available-Dictionary
+^https?:\/\/(?:acs|guide-acs)\.m\.taobao\.com\/gw\/ header-del x-zstd
+^https?:\/\/(?:acs|guide-acs)\.m\.taobao\.com\/gw\/ header-del X-Zstd
+
+[Script]
+大麦去广告 = type=http-response,pattern=^https?:\/\/(?:acs|guide-acs)\.m\.taobao\.com\/gw\/mtop\.damai\.,script-path=https://raw.githubusercontent.com/xingjiu29/Damai/refs/heads/main/Damai.js,requires-body=true,timeout=10,argument="[true,true,true]"
+大麦更新提示 = type=http-response,pattern=^https?:\/\/(?:acs|guide-acs)\.m\.taobao\.com\/gw\/mtop\.alibaba\.emas\.publish\.update\.get\/,script-path=https://raw.githubusercontent.com/xingjiu29/Damai/refs/heads/main/Damai.js,requires-body=true,timeout=10,argument="[true,true,true]"
+大麦电影广告 = type=http-response,pattern=^https?:\/\/(?:acs|guide-acs)\.m\.taobao\.com\/gw\/mtop\.film\.,script-path=https://raw.githubusercontent.com/xingjiu29/Damai/refs/heads/main/Damai.js,requires-body=true,timeout=10,argument="[true,true,true]"
+
+[MITM]
+hostname = %APPEND% acs.m.taobao.com, guide-acs.m.taobao.com, *.gds.alibabadns.com

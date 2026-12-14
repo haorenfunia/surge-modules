@@ -1,0 +1,13 @@
+#!name=B站直播分流
+#!desc=B站直播/视频 CDN 域名单独分流，解决直播断流。policy 参数可编辑：DIRECT 直连（人在日本优先试这个），或填策略组名如 🇭🇰 香港节点
+#!arguments=policy:DIRECT
+#!arguments-desc=policy：B站流量走哪个策略，DIRECT 为直连，也可填你配置里的策略组名（如 🇭🇰 香港节点）
+
+[Rule]
+DOMAIN-SUFFIX,bilivideo.com,{{{policy}}}
+DOMAIN-SUFFIX,bilivideo.cn,{{{policy}}}
+DOMAIN-SUFFIX,bilibili.com,{{{policy}}}
+DOMAIN-SUFFIX,hdslb.com,{{{policy}}}
+DOMAIN-SUFFIX,biliapi.net,{{{policy}}}
+DOMAIN-SUFFIX,biliapi.com,{{{policy}}}
+DOMAIN-SUFFIX,acgvideo.com,{{{policy}}}

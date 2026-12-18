@@ -20,7 +20,7 @@ FLASH_URL = "https://raw.githubusercontent.com/Hey-sayiwanna/Surge-Modules/main/
 def fetch(url):
     req = urllib.request.Request(url, headers={"User-Agent": "sync-taobao-flash"})
     with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read().decode("utf-8")
+        return r.read().decode("utf-8").replace("\r\n", "\n")
 
 
 def patch_xj(text):
@@ -34,6 +34,27 @@ def patch_xj(text):
     text = "".join(lines)
     # MITM hostname: drop the waimai-guide entry
     text = text.replace("waimai-guide.ele.me, ", "").replace(", waimai-guide.ele.me", "")
+    # Prevent REJECT -> REJECT-DROP auto-upgrade on Taobao QUIC / non-HTTPS 443
+    # (auto-upgrade to REJECT-DROP causes client retry storms & UDP NAT 300 exhaustion)
+    text, n_nodrop = re.subn(
+        r"(?m)^(AND,\(\(DOMAIN,(?:guide-acs|trade-acs)\.m\.taobao\.com\),.+\)),REJECT$",
+        r"\1,REJECT-NO-DROP",
+        text,
+    )
+    assert n_nodrop >= 4, f"expected >=4 xj QUIC/non-HTTPS rules patched to REJECT-NO-DROP, got {n_nodrop}"
+    # Upgrade shared adash tracking rules to REJECT-NO-DROP,pre-matching
+    # (duplicates are stripped from TaobaoFlash)
+    for adash in (
+        "adashx.m.taobao.com",
+        "h-adashx.ut.taobao.com",
+        "adashbc.ut.taobao.com",
+        "adashxgc.ut.taobao.com",
+    ):
+        text = re.sub(
+            r"(?m)^DOMAIN," + re.escape(adash) + r",REJECT$",
+            f"DOMAIN,{adash},REJECT-NO-DROP,pre-matching",
+            text,
+        )
     text = wire_arguments(text)
     assert "ele.me" not in text, "xj still mentions ele.me after patch"
     assert "Taobao.js" in text, "xj core script missing - upstream restructured?"
@@ -41,7 +62,7 @@ def patch_xj(text):
     text = text.replace("#!name=淘宝去广告", "#!name=淘宝去广告（兼容闪购版）", 1)
     text = text.replace(
         "#!desc=",
-        "#!desc=【兼容版】已移除闪购/饿了么相关规则（交给淘宝闪购模块处理），可与淘宝闪购去广告模块同时开启。",
+        "#!desc=【兼容版】已移除闪购/饿了么相关规则（交给淘宝闪购模块处理），QUIC/非HTTPS拦截已改为 REJECT-NO-DROP 避免触发 UDP NAT 爆表，可与淘宝闪购去广告模块同时开启。",
         1,
     )
     return text
@@ -77,16 +98,47 @@ def wire_arguments(text):
 
 
 def patch_flash(text):
+    # Remove rules conflicting with or duplicated by Taobao.sgmodule
     for domain in (
         "amdc.m.taobao.com",
         "httpdns.alicdn.com",
         "ossgw.alicdn.com",
         "hudong.alicdn.com",
+        "adashx.m.taobao.com",
+        "h-adashx.ut.taobao.com",
+        "adashbc.ut.taobao.com",
+        "adashxgc.ut.taobao.com",
     ):
         text = re.sub(
             r"(?m)^DOMAIN," + re.escape(domain) + r",.*\n", "", text
         )
         assert f"DOMAIN,{domain}," not in text, f"flash still rejects {domain}"
+    # Remove duplicate non-HTTPS 443 AND rules already handled in Taobao.sgmodule
+    for dup_host in ("guide-acs.m.taobao.com", "trade-acs.m.taobao.com"):
+        text = re.sub(
+            r"(?m)^AND,\(\(DOMAIN," + re.escape(dup_host) + r",[^\n]*\n",
+            "",
+            text,
+        )
+        assert f"(DOMAIN,{dup_host}," not in text, f"flash still duplicates {dup_host} rule"
+    # Remove duplicate Map Local entries already handled in Taobao.sgmodule
+    text = re.sub(
+        r"(?m)^\^https\?:\\/\\/poplayer\\\.template\\\.alibaba\\\.com\\/[^\n]*\n",
+        "",
+        text,
+    )
+    assert "poplayer\\.template\\.alibaba\\.com" not in text, "flash still duplicates poplayer Map Local"
+    text = text.replace(", poplayer.template.alibaba.com", "").replace("poplayer.template.alibaba.com, ", "")
+    text = text.replace("|taobao\\.wireless\\.home\\.splash", "")
+    assert "taobao\\.wireless\\.home\\.splash" not in text, "flash still duplicates home.splash Map Local"
+    # Switch TaobaoFlashPure-Core (max-size=2MB) from jsc to webview so large JSON
+    # parsing runs in an isolated process and never trips iOS Surge NE 50MB OOM
+    text, n_eng = re.subn(
+        r"(?m)^(TaobaoFlashPure-Core\s*=.*?\bengine=)jsc\b",
+        r"\1webview",
+        text,
+    )
+    assert n_eng == 1, f"expected 1 TaobaoFlashPure-Core engine=jsc patch, got {n_eng}"
     assert "TaobaoFlashPure-Core" in text, "flash core script missing - upstream restructured?"
     for old_name in ("#!name=淘宝闪购去广告与界面精简", "#!name=Hey淘宝闪购！"):
         if old_name in text:
@@ -96,28 +148,47 @@ def patch_flash(text):
             break
     text = text.replace(
         "#!desc=",
-        "#!desc=【兼容版】已移除与淘宝去广告（杏九）冲突的规则（amdc/httpdns/ossgw/hudong 的拦截），可与淘宝去广告模块同时开启。",
+        "#!desc=【兼容版】已移除与淘宝去广告（杏九）冲突及重复规则，并将核心脚本切换为 webview 独立进程引擎以防 iOS 内存超限，可与淘宝去广告模块同时开启。",
         1,
     )
     return text
 
 
 def write_if_changed(path, content):
+    content = content.replace("\r\n", "\n")
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", newline="") as f:
             if f.read() == content:
                 print(f"{path}: unchanged")
                 return
     except FileNotFoundError:
         pass
-    with open(path, "w", encoding="utf-8") as f:
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(content)
     print(f"{path}: updated")
 
 
+def verify_no_overlap(xj_text, flash_text):
+    def section_lines(text, sec):
+        m = re.search(rf"(?ms)^\[{re.escape(sec)}\]\n(.*?)(?:^\[|\Z)", text)
+        if not m:
+            return set()
+        return {
+            ln.strip() for ln in m.group(1).splitlines()
+            if ln.strip() and not ln.strip().startswith("#")
+        }
+
+    for sec in ("Rule", "Map Local", "URL Rewrite"):
+        overlap = section_lines(xj_text, sec) & section_lines(flash_text, sec)
+        assert not overlap, f"overlapping [{sec}] entries between Taobao and TaobaoFlash: {overlap}"
+
+
 def main():
-    write_if_changed("modules/Taobao.sgmodule", patch_xj(fetch(XJ_URL)))
-    write_if_changed("modules/TaobaoFlash.sgmodule", patch_flash(fetch(FLASH_URL)))
+    xj = patch_xj(fetch(XJ_URL))
+    flash = patch_flash(fetch(FLASH_URL))
+    verify_no_overlap(xj, flash)
+    write_if_changed("modules/Taobao.sgmodule", xj)
+    write_if_changed("modules/TaobaoFlash.sgmodule", flash)
 
 
 if __name__ == "__main__":

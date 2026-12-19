@@ -35,6 +35,20 @@ https://raw.githubusercontent.com/haorenfunia/surge-modules/main/modules/cainiao
 
 该模块使用 URL Rewrite、Body Rewrite 和 MITM；请确认当前 Surge 版本支持 `http-response-jq`。
 
+## 小黑盒自动签到与每日分享
+
+每日定时自动完成小黑盒签到与 3 项每日分享任务（分享帖子 / 分享游戏 / 分享游戏评价），支持通过模块参数自定义 Cron 时间与任务范围。
+
+模块文件：[`modules/HeyboxDailyBonus.sgmodule`](modules/HeyboxDailyBonus.sgmodule)
+
+执行脚本：[`modules/heybox-daily.js`](modules/heybox-daily.js)
+
+```text
+https://raw.githubusercontent.com/haorenfunia/surge-modules/main/modules/HeyboxDailyBonus.sgmodule
+```
+
+首次使用需保持抓参脚本与对 `api.xiaoheihe.cn` 的 MITM 开启，打开小黑盒 App 点击「我」或任务中心获取凭据；获取成功后可将模块参数中的「禁用脚本」与「禁用MITM」改为 `#` 关闭抓包。
+
 ## 书源直连规则集
 
 用于书源相关域名直连。在 Surge 的 `[Rule]` 中添加：

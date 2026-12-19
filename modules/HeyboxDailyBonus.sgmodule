@@ -1,0 +1,13 @@
+#!name=🎮 小黑盒 [签到与每日任务]
+#!desc=每日定时自动签到并完成 3 项分享任务（分享帖子/游戏/游戏评价），模块参数可调整签到时间与任务范围。\n打开小黑盒 App 点击「我」或任务中心即可自动获取凭据，获取成功后可将「禁用脚本」与「禁用MITM」改为 # 关闭抓包。
+#!arguments=定时签到:40 8 * * *,执行分享任务:true,禁用脚本:小黑盒[获取凭据],禁用MITM:hostname
+#!arguments-desc=定时签到：Cron 表达式，默认每天早上 08:40 执行。\n\n执行分享任务：填 true 执行签到+3项分享任务（帖子/游戏/评价），填 false 仅执行每日签到。\n\n禁用脚本：禁用获取凭据脚本，输入 # 表示禁用。\n\n禁用MITM：禁用MITM主机名，输入 # 表示禁用。
+#!category=🎮 每日签到
+
+[Script]
+小黑盒[签到任务] = type=cron,cronexp="{{{定时签到}}}",wake-system=1,script-update-interval=0,timeout=120,argument=share={{{执行分享任务}}},script-path=https://raw.githubusercontent.com/haorenfunia/surge-modules/main/modules/heybox-daily.js
+
+{{{禁用脚本}}} = type=http-request,pattern=^https?:\/\/api\.xiaoheihe\.cn\/,script-path=https://raw.githubusercontent.com/haorenfunia/surge-modules/main/modules/heybox-daily.js
+
+[MITM]
+{{{禁用MITM}}} = %APPEND% api.xiaoheihe.cn

@@ -1179,6 +1179,7 @@
         url: url,
         headers: headers,
         timeout: HTTP_TIMEOUT_SEC,
+        policy: 'DIRECT',
       };
       if (body !== undefined) {
         options.body = body;

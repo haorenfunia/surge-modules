@@ -330,6 +330,24 @@ function createPureSurgeSandbox(overrides = {}) {
   let resolveDone;
   const donePromise = new Promise((resolve) => { resolveDone = resolve; });
 
+  const rawHttpClient = overrides.$httpClient || {
+    get: () => { throw new Error('Unexpected $httpClient.get'); },
+    post: () => { throw new Error('Unexpected $httpClient.post'); },
+  };
+  let httpRequestCount = 0;
+  const wrappedHttpClient = {
+    get: (opts, cb) => {
+      assert.equal(opts && opts.policy, 'DIRECT', `$httpClient.get 必须携带 policy: 'DIRECT' (${opts && opts.url})`);
+      httpRequestCount++;
+      return rawHttpClient.get(opts, cb);
+    },
+    post: (opts, cb) => {
+      assert.equal(opts && opts.policy, 'DIRECT', `$httpClient.post 必须携带 policy: 'DIRECT' (${opts && opts.url})`);
+      httpRequestCount++;
+      return rawHttpClient.post(opts, cb);
+    },
+  };
+
   const sandbox = {
     console: {
       log: (...args) => logs.push(args.map(String).join(' ')),
@@ -354,10 +372,7 @@ function createPureSurgeSandbox(overrides = {}) {
         notifications.push({ title, subtitle, body });
       },
     },
-    $httpClient: overrides.$httpClient || {
-      get: () => { throw new Error('Unexpected $httpClient.get'); },
-      post: () => { throw new Error('Unexpected $httpClient.post'); },
-    },
+    $httpClient: wrappedHttpClient,
     $done: (val) => {
       doneCalled = true;
       doneArgs = val;
@@ -384,6 +399,7 @@ function createPureSurgeSandbox(overrides = {}) {
     donePromise,
     isDone: () => doneCalled,
     getDoneArgs: () => doneArgs,
+    getHttpRequestCount: () => httpRequestCount,
   };
 }
 
@@ -801,7 +817,7 @@ async function main() {
     const httpMock = {
       get: (opts, cb) => {
         const u = new URL(opts.url);
-        state.requests.push({ method: 'GET', host: u.host, path: u.pathname, query: Object.fromEntries(u.searchParams), headers: opts.headers });
+        state.requests.push({ method: 'GET', host: u.host, path: u.pathname, query: Object.fromEntries(u.searchParams), headers: opts.headers, policy: opts.policy });
         if (u.pathname === '/task/list_v2/') {
           if (state.pendingShare) {
             state.sharePollCount++;
@@ -871,7 +887,7 @@ async function main() {
       },
       post: (opts, cb) => {
         const u = new URL(opts.url);
-        state.requests.push({ method: 'POST', host: u.host, path: u.pathname, query: Object.fromEntries(u.searchParams), headers: opts.headers, body: opts.body });
+        state.requests.push({ method: 'POST', host: u.host, path: u.pathname, query: Object.fromEntries(u.searchParams), headers: opts.headers, body: opts.body, policy: opts.policy });
         assert.equal(u.host, 'data.xiaoheihe.cn');
         assert.equal(u.pathname, '/account/data_report/');
         assert.equal(u.searchParams.get('type'), '104');
@@ -914,10 +930,14 @@ async function main() {
     assert.ok(notif.body.includes('H币 +35'), `期望 H币 +35，实际：${notif.body}`);
     assert.ok(notif.body.includes('电池 +2'), `期望电池 +2，实际：${notif.body}`);
     assert.equal(state.reportCountBySession.size, 3, '应为 3 项分享各自生成独立 session_id');
+    assert.ok(state.requests.length > 0 && env.getHttpRequestCount() === state.requests.length);
+    assert.ok(state.requests.every((r) => r.policy === 'DIRECT'), '场景 B 所有请求必须携带 policy: DIRECT');
+    assert.ok(state.requests.some((r) => r.host === 'api.xiaoheihe.cn' && r.policy === 'DIRECT'));
+    assert.ok(state.requests.some((r) => r.host === 'data.xiaoheihe.cn' && r.policy === 'DIRECT'));
     // 轮询与 tap 等待均应命中 [2000, 3000] 与 2000
     assert.ok(env.delays.includes(2000) && env.delays.includes(3000));
   }
-  passed.push('7. 场景 B：完整签到 + 3 项分享 + 轮询结算 + 跨级经验增量 + 通知核验');
+  passed.push('7. 场景 B：完整签到 + 3 项分享 + 轮询结算 + 跨级经验增量 + 全请求 policy=DIRECT 核验');
 
   // 场景 C：当日全部已完成时的幂等跳过
   {

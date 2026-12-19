@@ -12,7 +12,8 @@ const networks = {
   all: "2007|1330|1419|1631|1605",
   tencent: "2007", iqiyi: "1330", youku: "1419", mango: "1631", bilibili: "1605"
 };
-const defaults = { language: "zh-CN", page: 1, sort_by: "popularity.desc", with_networks: networks.all };
+const defaults = { language: "zh-CN", page: 1, sort_by: "popularity.desc", with_networks: networks.all,
+  without_genres: "10762,10751", "vote_count.gte": 15 };
 const entries = [
   ["platform_highlights", "爱优腾芒哔 · 平台看点", "loadPlatformHighlights", "category"],
   ["guoman_annual", "国漫年番 · 艺术字精选", "loadGuomanAnnual"],
@@ -22,24 +23,35 @@ const animation = { with_genres: "16", with_origin_country: "CN" };
 const genres = ["18", "9648", "10765", "35", "10759", "16"];
 
 // 保留每次请求记录，在沙箱外断言，避免图片接口的降级逻辑吞掉测试错误。
-function host({ results = [], images = () => ({}), wrapped = false } = {}) {
+function host({ results = [], images = () => ({}), wrapped = false, http, search = () => [] } = {}) {
   const calls = [];
+  const requests = [];
   const context = vm.createContext({
-    Widget: { tmdb: {
+    setTimeout, clearTimeout,
+    Widget: { http: http && { get(url, options) {
+      requests.push({ url, ...structuredClone(options) });
+      return http(url, options);
+    } }, tmdb: {
       async get(path, options) {
         calls.push({ path, options: structuredClone(options) });
-        const payload = path === "discover/tv" ? { results } : await images(Number(path.split("/")[1]));
+        const payload = path === "discover/tv" ? { results }
+          : path === "search/tv" ? { results: await search(options.params) }
+          : await images(Number(path.split("/")[1]));
         return wrapped ? { data: payload } : payload;
       }
     } }
   });
   script.runInContext(context);
-  return { app: context, calls };
+  return { app: context, calls, requests };
 }
 
 test("UTF-8 无 BOM、纯 LF、脚本语法及全局入口", () => {
   assert.deepEqual(Buffer.from(source), bytes);
   assert.doesNotMatch(source, /\r|\0/);
+  const testBytes = readFileSync(new URL(import.meta.url));
+  const testSource = new TextDecoder("utf-8", { fatal: true }).decode(testBytes);
+  assert.deepEqual(Buffer.from(testSource), testBytes);
+  assert.doesNotMatch(testSource, /\r|\0/);
   assert.match(source, /^var WidgetMetadata = \{/m);
   const { app, calls } = host();
   for (const [, , name] of entries) assert.equal(typeof app[name], "function");
@@ -51,7 +63,7 @@ test("元数据、缓存、参数默认值及枚举完整", () => {
   assert.deepEqual(metadata, {
     id: "haorenfunia.platform-theater-tmdb",
     title: "平台剧场 · 爱优腾芒哔看点（TMDB 艺术字版）",
-    version: "1.0.0", requiredVersion: "0.0.1", author: "haorenfunia",
+    version: "1.1.0", requiredVersion: "0.0.1", author: "haorenfunia",
     site: "https://github.com/haorenfunia/surge-modules", detailCacheDuration: 60
   });
   assert.match(description, /titleLogoPath.*backdropPath/);
@@ -104,7 +116,7 @@ for (const [id, , name] of entries) {
 
 test("看点分类和剧集题材准确透传", async () => {
   const categories = {
-    all: {}, drama: { without_genres: "10764,10767" }, donghua: animation,
+    all: {}, drama: { without_genres: "10762,10751,10764,10767,16,99" }, donghua: animation,
     variety: { with_genres: "10764|10767" }, doc: { with_genres: "99" }
   };
   for (const [category, filters] of Object.entries(categories)) {
@@ -157,7 +169,7 @@ for (const wrapped of [false, true]) {
 test("标题按位图、语言、宽扁比、评分和票数选优，允许 SVG 兜底", async () => {
   const candidates = [
     art("/zh.png", "zh", { vote_average: 8, vote_count: 10 }),
-    art("/cn.webp", "zh-CN", { vote_average: 8, vote_count: 2 }),
+    art("/cn.png", "zh-CN", { vote_average: 8, vote_count: 2 }),
     art("/less.png", "zh", { vote_average: 7, vote_count: 100 }),
     art("/square.png", "zh", { vote_average: 10, aspect_ratio: 1 }),
     art("/tw.png", "zh-TW", { vote_average: 9 }),
@@ -197,7 +209,7 @@ test("缺失字段、无效身份和中文题材映射", async () => {
       null, {}, { id: null }, { id: 0 },
       { id: 1, name: null, original_name: "原名", vote_average: 0, overview: null },
       { id: 2, vote_average: "7", genre_ids: [16, 10765, 99999] },
-      { id: 3, genre_ids: [18, 35, 37, 80, 99, 9648, 10751, 10759, 10762, 10763, 10764, 10766, 10767, 10768] }
+      { id: 3, genre_ids: [18, 35, 37, 80, 99, 9648, 10759, 10763, 10764, 10766, 10767, 10768] }
     ],
     images: () => null
   });
@@ -206,7 +218,7 @@ test("缺失字段、无效身份和中文题材映射", async () => {
   assert.equal(cards[0].title, "原名");
   assert.equal(cards[1].title, "");
   assert.equal(cards[1].genreTitle, "动画 · 科幻奇幻");
-  assert.equal(cards[2].genreTitle, "剧情 · 喜剧 · 西部 · 犯罪 · 纪录片 · 悬疑 · 家庭 · 动作冒险 · 儿童 · 新闻 · 真人秀 · 肥皂剧 · 脱口秀 · 战争政治");
+  assert.equal(cards[2].genreTitle, "剧情 · 喜剧 · 西部 · 犯罪 · 纪录片 · 悬疑 · 动作冒险 · 新闻 · 真人秀 · 肥皂剧 · 脱口秀 · 战争政治");
   for (const card of cards) {
     assert.equal(card.rating, undefined);
     for (const field of ["posterPath", "backdropPath", "description", "releaseDate", "titleLogoPath"]) {
@@ -277,3 +289,146 @@ test("超长中文简介仍保留整页身份和完整字符，JSON 不超过 64
     assert.ok(overview.startsWith(card.description));
   }
 });
+
+const blocked = ["猪猪侠", "开心宝贝", "熊出没", "喜羊羊", "小猪佩奇", "汪汪队", "超级飞侠", "宝宝巴士",
+  "开心锤锤", "奶龙", "开心超人", "大头儿子", "叶罗丽", "小品一家人", "海底小纵队"];
+
+test("豆瓣按播放图标分平台、跨季归并、拒绝儿童标签与同名真人剧，年份失配后重搜", async () => {
+  const row = { type: "tv", title: "斗破苍穹 年番4", year: "2025", card_subtitle: "2025 / 中国大陆 / 动作 动画 奇幻" };
+  const vendor_icons = ["https://img.example/pics/vendors/tencent.png"];
+  const items = [row, { ...row, title: "斗破苍穹 年番1", year: "2022", vendor_icons },
+    { ...row, title: "其他平台", vendor_icons: ["/youku.png"] },
+    ...blocked.map(title => ({ ...row, title, vendor_icons })),
+    ...["少儿", "幼教", "儿歌", "早教", "益智"].map(tag => ({ ...row, title: "早晨", tags: [tag], vendor_icons }))];
+  const { app, calls, requests } = host({
+    http: () => ({ data: JSON.stringify({ items }) }),
+    search: ({ first_air_date_year }) => [
+      { ...show(1), name: "斗破苍穹" },
+      { ...show(2), name: "斗破苍穹", genre_ids: [16, 10762] },
+      { ...show(3), name: "斗破苍穹", genre_ids: [16, 10751] },
+      { ...show(4), name: "斗破苍穹", genre_ids: [16], origin_country: ["JP"] },
+      { ...show(5), name: "斗破苍穹外传", genre_ids: [16] },
+      ...(first_air_date_year ? [] : [{ ...show(93), name: "斗破苍穹", genre_ids: [16], origin_country: ["CN"] }])
+    ],
+    images: () => ({
+      logos: [art("/en.png", "en"), art("/cn.webp", "zh", { vote_average: 10 }), art("/cn.png", "zh")],
+      backdrops: [art("/text.jpg", "zh"), art("/hd.jpg", null)]
+    })
+  });
+  const cards = await app.loadGuomanAnnual({ platform: "tencent" });
+  assert.ok(requests.every(r => r.headers.Referer === "https://m.douban.com/" && r.params.sort === "U"));
+  const params = { query: "斗破苍穹", language: "zh-CN", without_genres: "10762,10751", "vote_count.gte": 15 };
+  assert.deepEqual(calls.map(c => c.path), ["search/tv", "search/tv", "tv/93/images"]);
+  assert.deepEqual(calls[0].options.params, { ...params, first_air_date_year: 2022 });
+  assert.deepEqual(calls[1].options.params, params);
+  assert.deepEqual(Array.from(cards, c => [c.type, c.id, c.titleLogoPath, c.backdropPath]),
+    [["tmdb", "93", "/cn.png", "/hd.jpg"]]);
+});
+
+test("爱奇艺对象响应、清理复合后缀、题材筛选、搜索并发峰值 5、单条失败隔离", async t => {
+  let active = 0;
+  let peak = 0;
+  const list = Array.from({ length: 20 }, (_, i) => ({
+    name: `剧集${i + 1} 第十二季（4K）纯享版 更新至24集`, period: "2026-12-15"
+  }));
+  const { app, requests, calls } = host({
+    wrapped: true,
+    http: () => ({ data: { code: "A00000", data: { list } } }),
+    search: async ({ query }) => {
+      peak = Math.max(peak, ++active);
+      await setImmediate();
+      active--;
+      if (query === "剧集2") throw new Error("模拟单条搜索失败");
+      return [{ ...show(999), name: query, genre_ids: [18] }, show(Number(query.slice(2)))];
+    }
+  });
+  const cards = await app.loadPlatformDramas({ platform: "iqiyi", genre: "9648", page: 2 });
+  assert.equal(requests[0].params.page_id, 2);
+  assert.equal(requests[0].params.channel_id, 2);
+  assert.equal(calls[0].options.params.first_air_date_year, 2026);
+  assert.equal(calls[0].options.params.query, "剧集1");
+  assert.equal(peak, 5);
+  assert.deepEqual(Array.from(cards, c => c.id), list.map((_, i) => String(i + 1)).filter(id => id !== "2"));
+  t.diagnostic(`搜索并发峰值 ${peak}`);
+});
+
+test("芒果、哔哩哔哩和豆瓣分类榜均按各自响应解析、正确区分平台", async () => {
+  const { app, requests } = host({
+    http(url) {
+      if (url.includes("mgtv.com")) return { data: { data: { hitDocs: [
+        { title: "后会友期", year: "2026" }, { title: "坏样本", kind: ["少儿"] }
+      ] } } };
+      if (url.includes("bilibili.com")) return { data: JSON.stringify({ data: { list: [
+        { title: "凡人修仙传" }, { title: "奶龙" }, { title: "坏样本", subTitle: "启蒙" }
+      ] } }) };
+      return { data: { subject_collection_items: [
+        { title: "云初令", vendor_icons: ["/iqiyi.png"] }, { title: "隐瞒之事", vendor_icons: ["/youku.png"] }
+      ] } };
+    }
+  });
+  assert.deepEqual(Array.from(await app.hotList("mango", "variety", 2), r => r.title), ["后会友期"]);
+  assert.deepEqual(requests[0].params, { channelId: 1, pn: 2, pc: 20 });
+  assert.deepEqual(Array.from(await app.hotList("bilibili", "donghua", 1), r => r.title), ["凡人修仙传"]);
+  assert.equal(requests[1].params.season_type, 4);
+  assert.equal(requests[1].params.order, 3);
+  assert.deepEqual(Array.from(await app.hotList("youku", "drama", 1), r => r.title), ["隐瞒之事"]);
+  assert.match(requests[2].url, /tv_domestic\/items$/);
+});
+
+test("超时、拦截、空榜、无匹配均降级；所有入口拦截少儿片名、标签、Kids 与 Family", async () => {
+  const results = [
+    ...blocked.map((name, i) => ({ ...show(i + 1), name, genre_ids: [16] })),
+    { ...show(80), genre_ids: [16, 10762] }, { ...show(81), genre_ids: ["10751"] },
+    { ...show(82), original_name: "熊 出 没" }, { ...show(83), tags: ["幼教"] },
+    { ...show(85), genre_ids: [16], vote_count: 2 },
+    { ...show(84), name: "仙逆", genre_ids: [16] }
+  ];
+  for (const http of [() => { throw new Error("timeout"); }, () => ({ status: 403, data: {} }),
+    () => ({ data: "<html>captcha</html>" }), () => ({ data: { data: { list: [] } } }),
+    () => ({ data: { data: { list: [{ title: "无匹配" }] } } })]) {
+    for (const [, , name] of entries) {
+      const { app, calls, requests } = host({ http, results });
+      const cards = await app[name]({ platform: "bilibili", category: "donghua", genre: "16" });
+      assert.equal(requests.length, 1);
+      const { params } = calls.find(c => c.path === "discover/tv").options;
+      assert.equal(params.with_networks, "1605");
+      assert.equal(params.without_genres, "10762,10751");
+      assert.equal(params["vote_count.gte"], 15);
+      assert.deepEqual(Array.from(cards, c => c.title), ["仙逆"]);
+      assert.deepEqual(calls.filter(c => c.path.endsWith("/images")).map(c => c.path), ["tv/84/images"]);
+    }
+  }
+});
+
+if (process.argv.includes("--live")) {
+  test("实网：五大平台及国漫年番，核对真实热榜候选（不调用 TMDB）", async t => {
+    const errors = [];
+    const { app, requests } = host({
+      async http(url, { headers, params }) {
+        const target = new URL(url);
+        target.search = new URLSearchParams(params);
+        try {
+          const response = await fetch(target, { headers, signal: AbortSignal.timeout(4800), redirect: "error" });
+          assert.equal(response.status, 200);
+          const data = await response.json();
+          assert.ok((data.items || data.subject_collection_items || data.data?.list || data.data?.hitDocs)?.length);
+          return { data };
+        } catch (error) {
+          errors.push(`${target}: ${error.message}`);
+          throw error;
+        }
+      }
+    });
+    for (const platform of ["tencent", "iqiyi", "youku", "mango", "bilibili", "all"]) {
+      const rows = await app.hotList(platform, platform === "all" ? "donghua" : "all", 1);
+      const titles = Array.from(rows, row => row.title);
+      const name = platform === "all" ? "国漫年番" : platform;
+      t.diagnostic(`${name} Top 10：${titles.slice(0, 10).join("、")}；11–15：${titles.slice(10, 15).join("、")}`);
+      assert.ok(titles.length >= 15, `${name} 不足 15 部：${errors.join("；")}`);
+      assert.deepEqual(titles.filter(title => blocked.some(word => title.includes(word))), []);
+      assert.equal(new Set(titles).size, titles.length);
+    }
+    assert.deepEqual(errors, []);
+    t.diagnostic(`${requests.length} 次公开 JSON 请求，低龄少儿命中 0`);
+  });
+}

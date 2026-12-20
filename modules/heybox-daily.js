@@ -25,6 +25,7 @@
   const SHARE_IDS = ['1', '19', '31'];
   const SHARE_NAMES = { '1': '分享帖子', '19': '分享游戏', '31': '分享游戏评价' };
   const POLL_DELAYS = [2000, 3000, 5000, 10000];
+  const VERIFY_RETRY_DELAYS = [2000, 3000, 5000];
   const HTTP_TIMEOUT_SEC = 20;
 
   // ============================================================================
@@ -1604,17 +1605,33 @@
       }
     }
 
-    // 3. 最终状态核验与奖励统计
-    const after = await inspectAccount(client, account, runShare);
+    // 3. 最终状态核验与奖励统计（容忍后端短暂最终一致性缓存抖动）
+    function findUnfinishedShares(snap) {
+      if (!runShare) return [];
+      return SHARE_IDS.filter(function (id) {
+        const t = snap.tasks.find(function (item) { return item.id === id; });
+        return !t || t.state !== 'finish';
+      });
+    }
+
+    let after = await inspectAccount(client, account, runShare);
+    if (failures.length === 0) {
+      for (let r = 0; r < VERIFY_RETRY_DELAYS.length; r++) {
+        if (after.signed && findUnfinishedShares(after).length === 0) {
+          break;
+        }
+        console.log('[小黑盒] 最终核验检测到缓存尚未同步，' + VERIFY_RETRY_DELAYS[r] + 'ms 后进行第 ' + (r + 1) + ' 次重试');
+        await sleep(VERIFY_RETRY_DELAYS[r]);
+        after = await inspectAccount(client, account, runShare);
+      }
+    }
+
     recordSnapshot(after);
 
     if (!after.signed) {
       failures.push('最终核验未确认当日已签到');
     } else if (runShare && failures.length === 0) {
-      const unfinished = SHARE_IDS.filter(function (id) {
-        const t = after.tasks.find(function (item) { return item.id === id; });
-        return !t || t.state !== 'finish';
-      });
+      const unfinished = findUnfinishedShares(after);
       if (unfinished.length > 0) {
         failures.push('最终核验发现未完成分享项：' + unfinished.map(function (id) { return SHARE_NAMES[id]; }).join('、'));
       }

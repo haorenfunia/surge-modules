@@ -1104,6 +1104,104 @@ async function main() {
   }
   passed.push('10. 场景 E：无凭据 / relogin / lack_token / 网络异常恢复与 $done 必达');
 
+  // 场景 F：最终核验缓存抖动重试恢复 & 持续未完成负向断言
+  {
+    const runFinalVerifyScenario = async ({ recoverAtFinalAttempt }) => {
+      const storeF = new Map([['heybox_daily_session', JSON.stringify({
+        heybox_id: '12345678', pkey: 'TEST_PKEY', x_xhh_tokenid: 'TEST_TOKEN', device_id: 'DEV-F',
+      })]]);
+      let taskCallCount = 0;
+      let reportedCount = 0;
+      let settledPolled = false;
+      let finalVerifyCalls = 0;
+
+      const httpMock = {
+        get: (opts, cb) => {
+          const u = new URL(opts.url);
+          if (u.pathname === '/task/list_v2/') {
+            taskCallCount++;
+            // 第 1 次：初始 inspect（分享游戏评价 31 待完成）
+            if (taskCallCount === 1) {
+              cb(null, { status: 200 }, JSON.stringify(makeTaskListPayload({
+                exp: 120, level: 5, maxExp: 200, coin: 50, battery: 10,
+                shareStates: { '1': 'finish', '19': 'finish', '31': 'waiting' },
+              })));
+              return;
+            }
+            // 第 2 次：分享游戏评价上报后的轮询 -> 确认 finish 且收益到账
+            if (!settledPolled && reportedCount === 3) {
+              settledPolled = true;
+              cb(null, { status: 200 }, JSON.stringify(makeTaskListPayload({
+                exp: 130, level: 5, maxExp: 200, coin: 55, battery: 11,
+                shareStates: { '1': 'finish', '19': 'finish', '31': 'finish' },
+              })));
+              return;
+            }
+            // 后续调用：进入最终核验阶段（首次 + 退避重试）
+            finalVerifyCalls++;
+            const recovered = recoverAtFinalAttempt !== null && finalVerifyCalls >= recoverAtFinalAttempt;
+            cb(null, { status: 200 }, JSON.stringify(makeTaskListPayload(
+              recovered
+                ? { exp: 130, level: 5, maxExp: 200, coin: 55, battery: 11, shareStates: { '1': 'finish', '19': 'finish', '31': 'finish' } }
+                : { exp: 120, level: 5, maxExp: 200, coin: 50, battery: 10, shareStates: { '1': 'finish', '19': 'finish', '31': 'waiting' } }
+            )));
+            return;
+          }
+          if (u.pathname === '/task/sign_v4/get_sign_state') {
+            cb(null, { status: 200 }, JSON.stringify({ status: 'ok', result: { state: 'ok', signed_date: todayUtc8Day() } }));
+            return;
+          }
+          if (u.pathname === '/game/all_recommend/v2') {
+            cb(null, { status: 200 }, JSON.stringify({ status: 'ok', result: { list: [{ appid: 730, h_src: 'game_rec' }] } }));
+            return;
+          }
+          if (u.pathname === '/bbs/app/link/game/comments') {
+            cb(null, { status: 200 }, JSON.stringify({ status: 'ok', result: { links: [{ link_id: '8001', userid: '9999' }] } }));
+            return;
+          }
+          if (u.pathname === '/game/comment/share_data/') {
+            cb(null, { status: 200 }, JSON.stringify({ status: 'ok', result: { comment_detail: { linkid: '9001' } } }));
+            return;
+          }
+          cb(new Error('Unexpected GET ' + u.pathname));
+        },
+        post: (_opts, cb) => {
+          reportedCount++;
+          cb(null, { status: 200 }, JSON.stringify({ status: 'ok', result: {} }));
+        },
+      };
+
+      const env = createPureSurgeSandbox({ store: storeF, $argument: 'share=true', $httpClient: httpMock });
+      vm.runInContext(SCRIPT_SOURCE, env.context);
+      await env.donePromise;
+      return { env, finalVerifyCalls };
+    };
+
+    // F1: 最终核验首次与第 1 次重试命中旧缓存（waiting + 旧 exp/coin），第 2 次重试恢复 finish
+    const f1 = await runFinalVerifyScenario({ recoverAtFinalAttempt: 3 });
+    assert.equal(f1.env.isDone(), true);
+    assert.equal(f1.finalVerifyCalls, 3, '应在首次 + 2 次重试后立即停止');
+    // delays: tap(2000) + poll(2000) + verifyRetry1(2000) + verifyRetry2(3000)
+    assert.deepEqual(f1.env.delays, [2000, 2000, 2000, 3000], '退避延迟序列应严格为 [2000, 3000] 且不再触发 5000ms');
+    assert.equal(f1.env.notifications.length, 1);
+    const n1 = f1.env.notifications[0];
+    assert.equal(n1.title, '🎮 小黑盒每日任务完成');
+    assert.ok(!n1.body.includes('异常'), `恢复后不应出现异常行：${n1.body}`);
+    assert.ok(n1.body.includes('分享游戏评价：完成'));
+    assert.ok(n1.body.includes('经验 +10 / H币 +5 / 电池 +1'), `收益不应被中间旧缓存污染：${n1.body}`);
+
+    // F2: 最终核验 3 次退避重试全部耗尽仍为 waiting -> 仍正确报部分失败
+    const f2 = await runFinalVerifyScenario({ recoverAtFinalAttempt: null });
+    assert.equal(f2.env.isDone(), true);
+    assert.equal(f2.finalVerifyCalls, 4, '应执行 1 次初始核验 + 3 次重试');
+    assert.deepEqual(f2.env.delays, [2000, 2000, 2000, 3000, 5000], '退避延迟序列应覆盖 [2000, 3000, 5000]');
+    assert.equal(f2.env.notifications.length, 1);
+    const n2 = f2.env.notifications[0];
+    assert.equal(n2.title, '🎮 小黑盒任务部分失败');
+    assert.ok(n2.body.includes('异常：最终核验发现未完成分享项：分享游戏评价'), `应保留原始失败提示：${n2.body}`);
+  }
+  passed.push('11. 场景 F：最终核验缓存抖动退避重试恢复 + 持续未完成负向断言');
+
   console.log('=== 小黑盒 Surge 模块离线验收全部通过 ===');
   for (const item of passed) {
     console.log('[PASS] ' + item);

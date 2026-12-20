@@ -11,6 +11,7 @@
  */
 
 var CLIENTS = [
+  { id: 'reza',      label: 'Reza',      kind: 'action',   scheme: 'reza://' },
   { id: 'swiftgram', label: 'Swiftgram', kind: 'parseurl', scheme: 'sg://parseurl?url=' },
   { id: 'nicegram',  label: 'Nicegram',  kind: 'parseurl', scheme: 'ng://parseurl?url=' },
   { id: 'turrit',    label: 'Turrit',    kind: 'action',   scheme: 'turrit://' },

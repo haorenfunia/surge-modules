@@ -1,0 +1,27 @@
+#!name=抖音图片加载加速修复
+#!desc=修复抖音图片/封面加载慢：直连字节官方 HTTPDNS（dig.bdurl.net）及 China_Domain 缺失的抖音/火山引擎图床 CDN（ecombdimg/volccdn/bytecdntp 等），并将高频触发 REJECT-DROP 拖慢连接池的 analytics.oceanengine.com 降级为 REJECT-NO-DROP。不影响 TikTok 国际版分流，也不影响广告平台拦截器的 -ad- 广告图拦截。
+#!category=网络优化
+
+[Rule]
+# 1. 防止字节埋点高频触发 REJECT -> REJECT-DROP 静默丢包拖慢抖音并发连接池
+DOMAIN,analytics.oceanengine.com,REJECT-NO-DROP
+
+# 2. 放行字节官方 HTTPDNS 调度，避免拿不到就近图床 CDN IP
+DOMAIN,dig.bdurl.net,DIRECT
+
+# 3. 抖音 & 火山引擎国内图床/媒体 CDN 直连（跳过 GEOIP CN 的 DNS 解析，且不碰 TikTok 国际域名）
+DOMAIN-SUFFIX,douyinpic.com,DIRECT
+DOMAIN-SUFFIX,byteimg.com,DIRECT
+DOMAIN-SUFFIX,ecombdimg.com,DIRECT
+DOMAIN-SUFFIX,douyincdn.com,DIRECT
+DOMAIN-SUFFIX,douyinvod.com,DIRECT
+DOMAIN-SUFFIX,douyinstatic.com,DIRECT
+DOMAIN-SUFFIX,douyinliving.com,DIRECT
+DOMAIN-SUFFIX,volccdn.com,DIRECT
+DOMAIN-SUFFIX,volcvideo.com,DIRECT
+DOMAIN-SUFFIX,bytecdntp.com,DIRECT
+DOMAIN-SUFFIX,bytefcdnrd.com,DIRECT
+DOMAIN-SUFFIX,zjbyte.com,DIRECT
+DOMAIN-SUFFIX,toutiaopic.com,DIRECT
+DOMAIN-SUFFIX,toutiaoimg.com,DIRECT
+DOMAIN-SUFFIX,pstatp.com,DIRECT

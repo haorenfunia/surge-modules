@@ -21,7 +21,6 @@ AND,((DOMAIN,alsc-buy2.ele.me,extended-matching),(DEST-PORT,443),(NOT,((PROTOCOL
 AND,((DOMAIN,trade.ele.me,extended-matching),(DEST-PORT,443),(NOT,((PROTOCOL,HTTPS)))),REJECT-NO-DROP
 AND,((DOMAIN,rsc-api.ele.me,extended-matching),(DEST-PORT,443),(NOT,((PROTOCOL,HTTPS)))),REJECT-NO-DROP
 AND,((DOMAIN,alsc-config.ele.me,extended-matching),(DEST-PORT,443),(NOT,((PROTOCOL,HTTPS)))),REJECT-NO-DROP
-AND,((DOMAIN,acs.m.taobao.com,extended-matching),(DEST-PORT,443),(NOT,((PROTOCOL,HTTPS)))),REJECT-NO-DROP
 # v29：我的淘宝、淘宝设置页在 trade-acs 上；这里也逼它走 HTTPS，免得私有协议连接先撞上下面的 taobao.com 直连（Loon 插件顺序不对时我的淘宝去广告、去广告设置入口都不生效）
 AND,((DOMAIN,openacs.m.taobao.com,extended-matching),(DEST-PORT,443),(NOT,((PROTOCOL,HTTPS)))),REJECT-NO-DROP
 # 阿里 HTTPDNS（AMDC）、广告图 CDN、监控埋点
@@ -42,8 +41,6 @@ DOMAIN,m-adash.m.taobao.com,REJECT-NO-DROP,pre-matching
 # 业务与风控域名直连，跳过末尾 GEOIP CN 的 DNS 解析
 DOMAIN-SUFFIX,ele.me,DIRECT
 DOMAIN-SUFFIX,elemecdn.com,DIRECT
-DOMAIN-SUFFIX,taobao.com,DIRECT
-DOMAIN-SUFFIX,alicdn.com,DIRECT
 DOMAIN-SUFFIX,aliyuncs.com,DIRECT
 DOMAIN-SUFFIX,aliapp.org,DIRECT
 DOMAIN-SUFFIX,alibabachengdun.com,DIRECT

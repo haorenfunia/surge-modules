@@ -43,14 +43,24 @@ def patch_xj(text):
         text,
     )
     assert n_nodrop >= 9, f"expected >=9 xj QUIC/non-HTTPS rules patched to REJECT-NO-DROP, got {n_nodrop}"
-    # Run large-body (max-size=-1) http-response scripts in isolated webview
-    # engine so big Taobao MTOP/SSE payloads never trip iOS NE 50MB OOM
-    text, n_wv = re.subn(
-        r"(?m)^([^#\n]+?type=http-response,[^\n]*?max-size=-1,(?!\s*engine=))",
-        r"\1 engine=webview,",
+    # Add extended-matching to domain QUIC/non-HTTPS rules so raw-IP TLS with SNI
+    # is also caught and forced onto standard HTTPS MITM
+    text, n_ext = re.subn(
+        r"(?m)(AND,\(\(DOMAIN,(?:acs|guide-acs|trade-acs)\.m\.taobao\.com|AND,\(\(DOMAIN,poplayer\.template\.alibaba\.com)\)",
+        r"\1,extended-matching)",
         text,
     )
-    assert n_wv >= 3, f"expected >=3 xj http-response scripts patched to engine=webview, got {n_wv}"
+    assert n_ext >= 7, f"expected >=7 xj domain rules patched with extended-matching, got {n_ext}"
+    # Block Alibaba HTTPDNS/AMDC at pre-matching level with REJECT-NO-DROP so
+    # Taobao cannot bypass domain rules/MITM via HTTPS AMDC or httpdns.alicdn.com
+    # (Taobao.sgmodule's URL Rewrite alone cannot intercept HTTPS amdc.m.taobao.com
+    # because amdc.m.taobao.com is not in [MITM])
+    amdc_rules = (
+        "DOMAIN,amdc.m.taobao.com,REJECT-NO-DROP,extended-matching,pre-matching\n"
+        "DOMAIN,httpdns.alicdn.com,REJECT-NO-DROP,extended-matching,pre-matching\n"
+    )
+    text, n_rule_hdr = re.subn(r"(?m)^(\[Rule\]\n)", r"\1" + amdc_rules, text, count=1)
+    assert n_rule_hdr == 1, "missing [Rule] section in xj"
     # Upgrade shared adash tracking rules to REJECT-NO-DROP,pre-matching
     # (duplicates are stripped from TaobaoFlash)
     for adash in (
@@ -122,8 +132,21 @@ def patch_flash(text):
             r"(?m)^DOMAIN," + re.escape(domain) + r",.*\n", "", text
         )
         assert f"DOMAIN,{domain}," not in text, f"flash still rejects {domain}"
+    # Remove broad taobao.com / alicdn.com DIRECT rules from TaobaoFlash:
+    # when TaobaoFlash is sorted above Taobao.sgmodule, DOMAIN-SUFFIX,taobao.com,DIRECT
+    # short-circuits guide-acs/trade-acs non-HTTPS 443 rules in Taobao.sgmodule so
+    # Taobao stays on proprietary ACCS/SPDY and bypasses MITM completely!
+    for broad_direct in ("taobao.com", "alicdn.com"):
+        text = re.sub(
+            r"(?m)^DOMAIN-SUFFIX," + re.escape(broad_direct) + r",DIRECT\n",
+            "",
+            text,
+        )
+        assert f"DOMAIN-SUFFIX,{broad_direct},DIRECT" not in text, (
+            f"flash still has broad DOMAIN-SUFFIX,{broad_direct},DIRECT"
+        )
     # Remove duplicate non-HTTPS 443 AND rules already handled in Taobao.sgmodule
-    for dup_host in ("guide-acs.m.taobao.com", "trade-acs.m.taobao.com"):
+    for dup_host in ("acs.m.taobao.com", "guide-acs.m.taobao.com", "trade-acs.m.taobao.com"):
         text = re.sub(
             r"(?m)^AND,\(\(DOMAIN," + re.escape(dup_host) + r",[^\n]*\n",
             "",

@@ -27,6 +27,9 @@ CONFLICT_DOMAINS = (
     "ossgw.alicdn.com",
     "hudong.alicdn.com",
     "atoken.m.taobao.com",
+    # ByteDance/Douyin official HTTPDNS dispatch; pre-matching REJECT causes
+    # Douyin image CDN scheduling fallback timeouts & slow image loading
+    "dig.bdurl.net",
 )
 
 
@@ -54,6 +57,15 @@ def patch_ad_platform(text):
     )
     assert "amdc\\/mobileDispatch" not in text, "still has blanket amdc/mobileDispatch rule"
 
+    # Remove adash + ut.taobao.com plain REJECT (Taobao.sgmodule handles ut.taobao.com
+    # adash hosts with REJECT-NO-DROP,pre-matching to avoid REJECT-DROP retry storms)
+    text = re.sub(
+        r"(?m)^AND,\(\(DOMAIN-KEYWORD,adash,[^)]*\),\(DOMAIN-SUFFIX,ut\.taobao\.com,[^)]*\)\),[^\n]*\n",
+        "",
+        text,
+    )
+    assert "DOMAIN-SUFFIX,ut.taobao.com" not in text, "still has duplicate adash/ut.taobao.com rule"
+
     # Deduplicate identical non-empty, non-comment lines within each section
     out = []
     seen = set()
@@ -78,7 +90,7 @@ def patch_ad_platform(text):
     text = text.replace("#!name=广告平台拦截器", "#!name=广告平台拦截器（兼容版）", 1)
     text = text.replace(
         "#!desc=",
-        "#!desc=【兼容版】已移除与淘宝模块冲突的规则（ossgw/hudong/atoken 及全局 amdc/mobileDispatch）并清理上游重复规则。",
+        "#!desc=【兼容版】已移除与淘宝模块冲突的规则（ossgw/hudong/atoken、adash/ut.taobao.com 及全局 amdc/mobileDispatch）、移除误杀抖音 HTTPDNS 的 dig.bdurl.net 并清理上游重复规则。",
         1,
     )
     return text if text.endswith("\n") else text + "\n"

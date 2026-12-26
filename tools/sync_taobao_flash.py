@@ -34,14 +34,23 @@ def patch_xj(text):
     text = "".join(lines)
     # MITM hostname: drop the waimai-guide entry
     text = text.replace("waimai-guide.ele.me, ", "").replace(", waimai-guide.ele.me", "")
-    # Prevent REJECT -> REJECT-DROP auto-upgrade on Taobao QUIC / non-HTTPS 443
-    # (auto-upgrade to REJECT-DROP causes client retry storms & UDP NAT 300 exhaustion)
+    # Prevent REJECT -> REJECT-DROP auto-upgrade on all Taobao QUIC / non-HTTPS 443
+    # rules (including acs, guide-acs, trade-acs, poplayer, and Alibaba IP-CIDRs)
+    # so client falls back cleanly to HTTPS MITM without UDP NAT 300 exhaustion
     text, n_nodrop = re.subn(
-        r"(?m)^(AND,\(\(DOMAIN,(?:guide-acs|trade-acs)\.m\.taobao\.com\),.+\)),REJECT$",
+        r"(?m)^(AND,\(.+(?:PROTOCOL,QUIC|NOT,\(\(PROTOCOL,HTTPS\)\)).+\)),REJECT$",
         r"\1,REJECT-NO-DROP",
         text,
     )
-    assert n_nodrop >= 4, f"expected >=4 xj QUIC/non-HTTPS rules patched to REJECT-NO-DROP, got {n_nodrop}"
+    assert n_nodrop >= 9, f"expected >=9 xj QUIC/non-HTTPS rules patched to REJECT-NO-DROP, got {n_nodrop}"
+    # Run large-body (max-size=-1) http-response scripts in isolated webview
+    # engine so big Taobao MTOP/SSE payloads never trip iOS NE 50MB OOM
+    text, n_wv = re.subn(
+        r"(?m)^([^#\n]+?type=http-response,[^\n]*?max-size=-1,(?!\s*engine=))",
+        r"\1 engine=webview,",
+        text,
+    )
+    assert n_wv >= 3, f"expected >=3 xj http-response scripts patched to engine=webview, got {n_wv}"
     # Upgrade shared adash tracking rules to REJECT-NO-DROP,pre-matching
     # (duplicates are stripped from TaobaoFlash)
     for adash in (

@@ -2,13 +2,14 @@
  * 淘宝非首页推荐瀑布流本地回空脚本（Surge http-request）
  *
  * 覆盖场景：购物车（recommend_cart*）、订单列表/详情、待付款、支付成功、收藏夹、我的淘宝底部推荐。
- * 相比上游 xingjiu29/Taobao.js 的改进：
+ * 改进：
  * 1. 返回完整的 InfoFlow/Stark base 容器结构（含 success:true、dataChange:true、
- *    containerId、ext.starkErrorMsg:"no_error"、完整 pageParams 与顶层 UT 参数），
- *    避免客户端把精简回空误判为加载异常而弹出「没有推荐的商品 / 刷新一下页面试试看」。
- * 2. 同时检查请求 URL 与 Body，兼容 GET/POST 两种 MTOP 传参，并同时覆盖
- *    mtop.relationrecommend.newfacerecommend.recommend 与
- *    mtop.taobao.wireless.home.awesome.recommend（首页容器放行给 http-response 净化）。
+ *    containerId、ext.starkErrorMsg:"no_error"、完整 pageParams 与顶层 UT 参数）。
+ * 2. 针对购物车容器（recommend_cart*）：淘宝 10.70+ 原生 InfoFlow 在 sections.length===0
+ *    时会强制渲染橙色小电视空态图（「没有推荐的商品 / 刷新一下页面试试看~」）。
+ *    放入 1 个淘宝购物车自带的官方 193 字节空布局 DinamicX 模板（icart_feedflow_separator）
+ *    作为占位 section，使 sections.length===1 绕过空态图判断，画面保持纯白空白。
+ * 3. 同时检查请求 URL 与 Body，兼容 GET/POST，覆盖 newfacerecommend 与 awesome.recommend。
  */
 (() => {
   "use strict";
@@ -16,7 +17,36 @@
   const NON_HOME_CONTAINER_RE =
     /recommend_(?:orderlist|orderdetail|pay_success|collection|cart|my_taobao|waitpay|order)[a-z0-9_]*/gi;
 
+  const CART_BLANK_TEMPLATE_URL =
+    "https://dinamicx.alibabausercontent.com/pub/icart_feedflow_separator/1727073275080/icart_feedflow_separator.zip";
+
+  function buildCartBlankSection() {
+    return {
+      sectionBizCode: "cart_blank_placeholder",
+      index: "0",
+      ext: {
+        columnType: "one",
+        marginTop: "0",
+        marginBottom: "0",
+      },
+      item: {},
+      args: {},
+      subSection: {},
+      exposureParam: {},
+      template: {
+        columnType: "one",
+        name: "icart_feedflow_separator",
+        version: "1",
+        url: CART_BLANK_TEMPLATE_URL,
+      },
+    };
+  }
+
   function buildEmptyBase(cid) {
+    const isCart = cid.toLowerCase().includes("cart");
+    const sections = isCart ? [buildCartBlankSection()] : [];
+    const count = sections.length;
+
     return {
       base: {
         clientCache: {},
@@ -36,14 +66,14 @@
         insertSections: [],
         newfacePage0TimeOut: false,
         pageParams: {
-          itemLastCount: 0,
-          pageTotal: 0,
+          itemLastCount: count,
+          pageTotal: count,
           isLastPage: "y",
           pageNum: 0,
         },
         passParams: {},
         rangerParams: {},
-        sections: [],
+        sections,
         starkTracks: {},
         stayTimeParams: {},
         success: true,
@@ -88,7 +118,6 @@
 
     const matched = combined.match(NON_HOME_CONTAINER_RE);
     if (!matched || matched.length === 0) {
-      // Home feed or unknown container: let upstream server + Taobao Home Purify handle it
       $done({});
       return;
     }

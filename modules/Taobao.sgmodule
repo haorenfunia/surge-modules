@@ -1,5 +1,5 @@
 #!name=淘宝去广告（兼容闪购版）
-#!desc=【兼容版 v2】已移除闪购/饿了么相关规则（交给淘宝闪购模块处理），QUIC/非HTTPS拦截已改为 REJECT-NO-DROP + extended-matching，补充 /h5/ 压缩头降级与 Alt-Svc 清除，并将购物车/订单等非首页推荐回空升级为完整 InfoFlow 空容器结构（覆盖 newfacerecommend 与 awesome.recommend）。移除开屏广告与弹窗广告 移除「首页」金刚区图标栏、信息流广告与营销卡片、支持自定义顶栏频道 移除「消息页」AI购物助手、移除购物车底部瀑布流 精简「我的」页面 移除「搜索页」搜索发现、热搜榜与搜索框滚动热词 移除商详页底部促销词条、SKU顶部保障等浮条、顶部搜索框滚动词及底部看了又看瀑布流 移除下单确认页顶部轮播与顺手买 精简闪购页 移除菜鸟驿站底部瀑布流、服务调研悬浮球与身份码页面横幅广告及底部引流条 移除订单列表(全部/待付款/待发货/待收货)、待付款详情页、支付成功页、收藏底部你可能还喜欢商品瀑布流
+#!desc=【兼容版 v3】已移除闪购/饿了么相关规则（交给淘宝闪购模块处理），QUIC/非HTTPS拦截已改为 REJECT-NO-DROP + extended-matching，补充 /h5/ 压缩头降级与 Alt-Svc 清除，购物车 query/update.bag 移除 feedflowSeparator 挂载节点并清空 feedFlowConfig，非首页推荐回空升级为完整 InfoFlow 空容器结构。移除开屏广告与弹窗广告 移除「首页」金刚区图标栏、信息流广告与营销卡片、支持自定义顶栏频道 移除「消息页」AI购物助手、移除购物车底部瀑布流 精简「我的」页面 移除「搜索页」搜索发现、热搜榜与搜索框滚动热词 移除商详页底部促销词条、SKU顶部保障等浮条、顶部搜索框滚动词及底部看了又看瀑布流 移除下单确认页顶部轮播与顺手买 精简闪购页 移除菜鸟驿站底部瀑布流、服务调研悬浮球与身份码页面横幅广告及底部引流条 移除订单列表(全部/待付款/待发货/待收货)、待付款详情页、支付成功页、收藏底部你可能还喜欢商品瀑布流
 #!author=杏九
 #!homepage=https://github.com/xingjiu29/Taobao
 #!icon=https://raw.githubusercontent.com/xingjiu29/Taobao/main/Taobao.png
@@ -42,6 +42,9 @@ http-request ^https?:\/\/acs\.m\.taobao\.com\/(?:gw|h5)\/mtop\.(?:taobao\.(?!idl
 http-request ^https?:\/\/acs\.m\.taobao\.com\/(?:gw|h5)\/mtop\.(?:taobao\.(?!idle)|(?:tmall|alibaba|relationrecommend|trade|cainiao|cnmd|cnt|com\.cainiao|alsc|guge)\.) header-del x-zstd
 http-request ^https?:\/\/acs\.m\.taobao\.com\/(?:gw|h5)\/mtop\.(?:taobao\.(?!idle)|(?:tmall|alibaba|relationrecommend|trade|cainiao|cnmd|cnt|com\.cainiao|alsc|guge)\.) header-del X-Zstd
 http-response ^https?:\/\/(?:acs|guide-acs|trade-acs)\.m\.taobao\.com\/(?:gw|h5)\/ header-replace Alt-Svc clear
+
+[Body Rewrite]
+http-response-jq ^https?:\/\/(?:acs|guide-acs|trade-acs)\.m\.taobao\.com\/(?:gw|h5)\/mtop\.trade\.(?:query|update)\.bag\/ 'if (type == "object" and (.data? | type) == "object") then (if (.data.global?.controlParas? | type) == "object" then .data.global.controlParas |= (.feedFlowConfig = {} | .invalidItemRecommendUrl = "" | .itemRecommendUrl = "" | if (.recomm? | type) == "object" then .recomm.num = 0 else . end) else . end) | (if (.data.data? | type) == "object" then .data.data |= with_entries(select((.key | ascii_downcase | contains("feedflowseparator")) | not)) else . end) | (if (.data.hierarchy?.structure? | type) == "object" then .data.hierarchy.structure |= (with_entries(select((.key | ascii_downcase | contains("feedflowseparator")) | not)) | with_entries(if (.value | type) == "array" then .value |= map(select((tostring | ascii_downcase | contains("feedflowseparator")) | not)) else . end)) else . end) else . end'
 
 [Map Local]
 ^https?:\/\/poplayer\.template\.alibaba\.com\/ data-type=text data="{}" status-code=200 header="Content-Type: application/json"

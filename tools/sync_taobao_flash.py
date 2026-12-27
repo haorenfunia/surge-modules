@@ -98,6 +98,25 @@ def patch_xj(text):
     )
     assert n_hdr_rw == 1, "missing [Header Rewrite] section in xj"
     assert "Alt-Svc clear" in text, "Alt-Svc clear header rewrite not injected in xj"
+    # Strip Cart V5 feedflow anchor (feedflowSeparator/cartFeedflowSeparator) and
+    # replace controlParas.feedFlowConfig with {} on mtop.trade.(query|update).bag
+    # so ICart does not mount the bottom InfoFlow empty-state card ("没有推荐的商品").
+    # Runs in [Body Rewrite] right before Taobao All Purify (Taobao.js).
+    cart_bag_jq = (
+        r"http-response-jq ^https?:\/\/(?:acs|guide-acs|trade-acs)\.m\.taobao\.com\/(?:gw|h5)\/mtop\.trade\.(?:query|update)\.bag\/ "
+        r"""'if (type == "object" and (.data? | type) == "object") then (if (.data.global?.controlParas? | type) == "object" then .data.global.controlParas |= (.feedFlowConfig = {} | .invalidItemRecommendUrl = "" | .itemRecommendUrl = "" | if (.recomm? | type) == "object" then .recomm.num = 0 else . end) else . end) | (if (.data.data? | type) == "object" then .data.data |= with_entries(select((.key | ascii_downcase | contains("feedflowseparator")) | not)) else . end) | (if (.data.hierarchy?.structure? | type) == "object" then .data.hierarchy.structure |= (with_entries(select((.key | ascii_downcase | contains("feedflowseparator")) | not)) | with_entries(if (.value | type) == "array" then .value |= map(select((tostring | ascii_downcase | contains("feedflowseparator")) | not)) else . end)) else . end) else . end'"""
+    )
+    if "feedflowseparator" not in text:
+        if "[Body Rewrite]\n" in text:
+            text = text.replace("[Body Rewrite]\n", "[Body Rewrite]\n" + cart_bag_jq + "\n", 1)
+        else:
+            text, n_br = re.subn(
+                r"(?m)^(\[Map Local\]\n)",
+                lambda m: "[Body Rewrite]\n" + cart_bag_jq + "\n\n" + m.group(1),
+                text,
+                count=1,
+            )
+            assert n_br == 1, "failed to inject [Body Rewrite] before [Map Local] in xj"
     # Route Taobao Non-Home Feed Block to modules/taobao-nonhome-feed.js so cart/order/mine
     # recommend feeds receive the full InfoFlow/Stark empty base envelope (success:true,
     # starkErrorMsg:"no_error", full pageParams) and cover both newfacerecommend & awesome.recommend
@@ -118,11 +137,12 @@ def patch_xj(text):
     assert "ele.me" not in text, "xj still mentions ele.me after patch"
     assert "Taobao.js" in text, "xj core script missing - upstream restructured?"
     assert "taobao-nonhome-feed.js" in text, "taobao-nonhome-feed.js not wired in xj"
+    assert "feedflowseparator" in text, "query.bag Body Rewrite missing in xj"
     assert "hostname = %APPEND% acs.m.taobao.com" in text, "xj MITM hosts missing - upstream restructured?"
     text = text.replace("#!name=淘宝去广告", "#!name=淘宝去广告（兼容闪购版）", 1)
     text = text.replace(
         "#!desc=",
-        "#!desc=【兼容版 v2】已移除闪购/饿了么相关规则（交给淘宝闪购模块处理），QUIC/非HTTPS拦截已改为 REJECT-NO-DROP + extended-matching，补充 /h5/ 压缩头降级与 Alt-Svc 清除，并将购物车/订单等非首页推荐回空升级为完整 InfoFlow 空容器结构（覆盖 newfacerecommend 与 awesome.recommend）。",
+        "#!desc=【兼容版 v3】已移除闪购/饿了么相关规则（交给淘宝闪购模块处理），QUIC/非HTTPS拦截已改为 REJECT-NO-DROP + extended-matching，补充 /h5/ 压缩头降级与 Alt-Svc 清除，购物车 query/update.bag 移除 feedflowSeparator 挂载节点并清空 feedFlowConfig，非首页推荐回空升级为完整 InfoFlow 空容器结构。",
         1,
     )
     return text

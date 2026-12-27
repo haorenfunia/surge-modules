@@ -35,14 +35,14 @@ def patch_xj(text):
     # MITM hostname: drop the waimai-guide entry
     text = text.replace("waimai-guide.ele.me, ", "").replace(", waimai-guide.ele.me", "")
     # Prevent REJECT -> REJECT-DROP auto-upgrade on all Taobao QUIC / non-HTTPS 443
-    # rules (including acs, guide-acs, trade-acs, poplayer, and Alibaba IP-CIDRs)
+    # rules (acs, guide-acs, trade-acs, and any poplayer/IP-CIDR rules)
     # so client falls back cleanly to HTTPS MITM without UDP NAT 300 exhaustion
     text, n_nodrop = re.subn(
         r"(?m)^(AND,\(.+(?:PROTOCOL,QUIC|NOT,\(\(PROTOCOL,HTTPS\)\)).+\)),REJECT$",
         r"\1,REJECT-NO-DROP",
         text,
     )
-    assert n_nodrop >= 9, f"expected >=9 xj QUIC/non-HTTPS rules patched to REJECT-NO-DROP, got {n_nodrop}"
+    assert n_nodrop >= 6, f"expected >=6 xj QUIC/non-HTTPS rules patched to REJECT-NO-DROP, got {n_nodrop}"
     # Add extended-matching to domain QUIC/non-HTTPS rules so raw-IP TLS with SNI
     # is also caught and forced onto standard HTTPS MITM
     text, n_ext = re.subn(
@@ -50,16 +50,18 @@ def patch_xj(text):
         r"\1,extended-matching)",
         text,
     )
-    assert n_ext >= 7, f"expected >=7 xj domain rules patched with extended-matching, got {n_ext}"
+    assert n_ext >= 6, f"expected >=6 xj domain rules patched with extended-matching, got {n_ext}"
     # Block Alibaba HTTPDNS/AMDC at pre-matching level with REJECT-NO-DROP so
     # Taobao cannot bypass domain rules/MITM via HTTPS AMDC or httpdns.alicdn.com
     # (Taobao.sgmodule's URL Rewrite alone cannot intercept HTTPS amdc.m.taobao.com
-    # because amdc.m.taobao.com is not in [MITM])
-    amdc_rules = (
+    # because amdc.m.taobao.com is not in [MITM]). Also keep poplayer QUIC blocked.
+    extra_rules = (
         "DOMAIN,amdc.m.taobao.com,REJECT-NO-DROP,extended-matching,pre-matching\n"
         "DOMAIN,httpdns.alicdn.com,REJECT-NO-DROP,extended-matching,pre-matching\n"
     )
-    text, n_rule_hdr = re.subn(r"(?m)^(\[Rule\]\n)", r"\1" + amdc_rules, text, count=1)
+    if "DOMAIN,poplayer.template.alibaba.com" not in text:
+        extra_rules += "AND,((DOMAIN,poplayer.template.alibaba.com,extended-matching),(PROTOCOL,QUIC)),REJECT-NO-DROP\n"
+    text, n_rule_hdr = re.subn(r"(?m)^(\[Rule\]\n)", r"\1" + extra_rules, text, count=1)
     assert n_rule_hdr == 1, "missing [Rule] section in xj"
     # Upgrade shared adash tracking rules to REJECT-NO-DROP,pre-matching
     # (duplicates are stripped from TaobaoFlash)
@@ -74,6 +76,28 @@ def patch_xj(text):
             f"DOMAIN,{adash},REJECT-NO-DROP,pre-matching",
             text,
         )
+    # Cover both /gw/ and /h5/ in [Header Rewrite] and clear Alt-Svc on responses
+    # so Alibaba gateways stay on gzip + HTTP/1.1/2 (preventing Surge zstd/dcz
+    # encoding type 5 decompression errors and HTTP/3 QUIC upgrade loops)
+    def patch_header_section(m):
+        body = m.group(1)
+        body = body.replace(r"\/gw\/", r"\/(?:gw|h5)\/")
+        alt_svc = (
+            r"http-response ^https?:\/\/(?:acs|guide-acs|trade-acs)\.m\.taobao\.com\/(?:gw|h5)\/ "
+            r"header-replace Alt-Svc clear"
+        )
+        if "Alt-Svc clear" not in body:
+            body = body.rstrip("\n") + "\n" + alt_svc + "\n\n"
+        return "[Header Rewrite]\n" + body
+
+    text, n_hdr_rw = re.subn(
+        r"(?ms)^\[Header Rewrite\]\n(.*?)(?=^\[|\Z)",
+        patch_header_section,
+        text,
+        count=1,
+    )
+    assert n_hdr_rw == 1, "missing [Header Rewrite] section in xj"
+    assert "Alt-Svc clear" in text, "Alt-Svc clear header rewrite not injected in xj"
     text = wire_arguments(text)
     assert "ele.me" not in text, "xj still mentions ele.me after patch"
     assert "Taobao.js" in text, "xj core script missing - upstream restructured?"
@@ -81,7 +105,7 @@ def patch_xj(text):
     text = text.replace("#!name=淘宝去广告", "#!name=淘宝去广告（兼容闪购版）", 1)
     text = text.replace(
         "#!desc=",
-        "#!desc=【兼容版】已移除闪购/饿了么相关规则（交给淘宝闪购模块处理），QUIC/非HTTPS拦截已改为 REJECT-NO-DROP 避免触发 UDP NAT 爆表，可与淘宝闪购去广告模块同时开启。",
+        "#!desc=【兼容版】已移除闪购/饿了么相关规则（交给淘宝闪购模块处理），QUIC/非HTTPS拦截已改为 REJECT-NO-DROP + extended-matching 避免触发 UDP NAT 爆表，并补充 /h5/ 压缩头降级与 Alt-Svc 清除，可与淘宝闪购去广告模块同时开启。",
         1,
     )
     return text

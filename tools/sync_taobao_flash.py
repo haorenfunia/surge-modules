@@ -124,7 +124,7 @@ def patch_xj(text):
         "Taobao Non-Home Feed Block = type=http-request, "
         r"pattern=^https?:\/\/(?:acs|guide-acs|trade-acs)\.m\.taobao\.com\/(?:gw|h5)\/mtop\.(?:relationrecommend\.newfacerecommend\.recommend|taobao\.wireless\.home\.awesome\.recommend)\/, "
         "requires-body=1, timeout=5, "
-        "script-path=https://raw.githubusercontent.com/haorenfunia/surge-modules/main/modules/taobao-nonhome-feed.js?v=2"
+        "script-path=https://raw.githubusercontent.com/haorenfunia/surge-modules/main/modules/taobao-nonhome-feed.js?v=3"
     )
     text, n_nh = re.subn(
         r"(?m)^Taobao Non-Home Feed Block\s*=[^\n]*$",
@@ -136,13 +136,13 @@ def patch_xj(text):
     text = wire_arguments(text)
     assert "ele.me" not in text, "xj still mentions ele.me after patch"
     assert "Taobao.js" in text, "xj core script missing - upstream restructured?"
-    assert "taobao-nonhome-feed.js?v=2" in text, "taobao-nonhome-feed.js?v=2 not wired in xj"
+    assert "taobao-nonhome-feed.js?v=3" in text, "taobao-nonhome-feed.js?v=3 not wired in xj"
     assert "feedflowseparator" in text, "query.bag Body Rewrite missing in xj"
     assert "hostname = %APPEND% acs.m.taobao.com" in text, "xj MITM hosts missing - upstream restructured?"
     text = text.replace("#!name=淘宝去广告", "#!name=淘宝去广告（兼容闪购版）", 1)
     text = text.replace(
         "#!desc=",
-        "#!desc=【兼容版 v4】已移除闪购/饿了么相关规则（交给淘宝闪购模块处理），QUIC/非HTTPS拦截已改为 REJECT-NO-DROP + extended-matching，补充 /h5/ 压缩头降级与 Alt-Svc 清除，购物车使用官方空白占位模板绕过「没有推荐的商品」小电视空态图并移除 feedflowSeparator 挂载节点。",
+        "#!desc=【兼容版 v5】已移除闪购/饿了么相关规则（交给淘宝闪购模块处理），QUIC/非HTTPS拦截已改为 REJECT-NO-DROP + extended-matching，补充 /h5/ 压缩头降级与 Alt-Svc 清除，购物车使用官方空白占位模板绕过「没有推荐的商品」小电视并尝试隐藏/下移底部末页提示文字。",
         1,
     )
     return text

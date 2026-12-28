@@ -1,5 +1,5 @@
 #!name=抖音图片加载加速修复
-#!desc=修复抖音图片/封面/评论区头像加载慢：直连字节官方 HTTPDNS（dig.bdurl.net）及 China_Domain 缺失的抖音/火山引擎国内图床、静态资源与评论接口域名（douyinpic/byteimg/ecombdimg/bytecdn.cn/amemv 等），并将高频触发 REJECT-DROP 拖慢连接池的 analytics.oceanengine.com 降级为 REJECT-NO-DROP。不影响 TikTok 国际版分流（已排除 ibytedtos/snssdk 等国际共用域名），也不影响广告平台拦截器的 pre-matching 广告图拦截。
+#!desc=修复抖音图片/封面/评论区头像加载慢：直连字节官方 HTTPDNS（dig.bdurl.net）及抖音/火山引擎国内图床、静态资源与评论接口域名；对国内图床/头像 CDN 禁用 QUIC（UDP 443 返回 REJECT-NO-DROP 秒切 TCP HTTP/2 复用，避免校园网 UDP 劣化与 Surge UDP NAT 300 上限引发的头像转圈超时，且不动视频/直播流）；并将高频触发 REJECT-DROP 的 analytics.oceanengine.com 降级为 REJECT-NO-DROP。不影响 TikTok 国际版分流（已排除 ibytedtos/ibyteimg/snssdk 等国际共用域名），也不影响广告平台拦截器的 pre-matching 广告图拦截。
 #!category=网络优化
 
 [Rule]
@@ -14,7 +14,12 @@ DOMAIN-SUFFIX,douyin.com,DIRECT
 DOMAIN-SUFFIX,iesdouyin.com,DIRECT
 DOMAIN-SUFFIX,amemv.com,DIRECT
 
-# 4. 抖音 & 火山引擎国内图床/头像/表情/静态资源/媒体 CDN 直连（跳过 GEOIP CN 的 DNS 解析）
+# 4. 抖音图床/头像/静态资源 CDN 强制禁用 QUIC (UDP 443)，秒切 TCP HTTP/2 复用（不动视频/直播流）
+#    extended-matching 同时覆盖系统 DNS 与 HTTPDNS 裸 IP 的 QUIC SNI；REJECT-NO-DROP 不占 UDP NAT 且不升级 REJECT-DROP
+AND,((PROTOCOL,UDP),(DEST-PORT,443),(OR,((DOMAIN-SUFFIX,douyinpic.com,extended-matching),(DOMAIN-SUFFIX,byteimg.com,extended-matching),(DOMAIN-SUFFIX,ecombdimg.com,extended-matching),(DOMAIN-SUFFIX,douyinstatic.com,extended-matching),(DOMAIN-SUFFIX,toutiaopic.com,extended-matching),(DOMAIN-SUFFIX,toutiaoimg.com,extended-matching),(DOMAIN-SUFFIX,pstatp.com,extended-matching)))),REJECT-NO-DROP
+AND,((PROTOCOL,UDP),(DEST-PORT,443),(OR,((DOMAIN-SUFFIX,bytecdn.cn,extended-matching),(DOMAIN-SUFFIX,byted-static.com,extended-matching),(DOMAIN-SUFFIX,bytegoofy.com,extended-matching),(DOMAIN-SUFFIX,bytescm.com,extended-matching),(DOMAIN-SUFFIX,bytegecko.com,extended-matching),(DOMAIN-SUFFIX,byteeffecttos.com,extended-matching),(DOMAIN-SUFFIX,bytetos.com,extended-matching),(DOMAIN-SUFFIX,bytefcdn.com,extended-matching),(DOMAIN-SUFFIX,bytecdntp.com,extended-matching),(DOMAIN-SUFFIX,bytefcdnrd.com,extended-matching),(DOMAIN-SUFFIX,zjbyte.com,extended-matching),(DOMAIN-SUFFIX,zjcdn.com,extended-matching),(DOMAIN-SUFFIX,zijiecdn.com,extended-matching),(DOMAIN-SUFFIX,zijiecdn.net,extended-matching)))),REJECT-NO-DROP
+
+# 5. 抖音 & 火山引擎国内图床/头像/表情/静态资源/媒体 CDN 直连（跳过 GEOIP CN 的 DNS 解析）
 DOMAIN-SUFFIX,douyinpic.com,DIRECT
 DOMAIN-SUFFIX,byteimg.com,DIRECT
 DOMAIN-SUFFIX,ecombdimg.com,DIRECT
@@ -32,10 +37,14 @@ DOMAIN-SUFFIX,bytescm.com,DIRECT
 DOMAIN-SUFFIX,bytegecko.com,DIRECT
 DOMAIN-SUFFIX,byteeffecttos.com,DIRECT
 DOMAIN-SUFFIX,bytednsdoc.com,DIRECT
+DOMAIN-SUFFIX,bytetos.com,DIRECT
+DOMAIN-SUFFIX,bytefcdn.com,DIRECT
 DOMAIN-SUFFIX,bytecdntp.com,DIRECT
 DOMAIN-SUFFIX,bytefcdnrd.com,DIRECT
 DOMAIN-SUFFIX,zjbyte.com,DIRECT
 DOMAIN-SUFFIX,zjcdn.com,DIRECT
+DOMAIN-SUFFIX,zijiecdn.com,DIRECT
+DOMAIN-SUFFIX,zijiecdn.net,DIRECT
 DOMAIN-SUFFIX,toutiaopic.com,DIRECT
 DOMAIN-SUFFIX,toutiaoimg.com,DIRECT
 DOMAIN-SUFFIX,pstatp.com,DIRECT
